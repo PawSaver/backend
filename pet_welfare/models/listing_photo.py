@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import Q, UniqueConstraint
 
 MAX_LISTING_PHOTOS = 5
 
@@ -12,3 +13,10 @@ class ListingPhoto(models.Model):
     class Meta:
         db_table = 'listing_photos'
         ordering = ['-is_main', 'uploaded_at']
+        # constraints = [
+        #     UniqueConstraint(
+        #         fields=["listing"],
+        #         condition=Q(is_main=True),
+        #         name="unique_main_photo_per_listing"
+        #     )
+        # ]

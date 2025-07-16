@@ -300,14 +300,26 @@ paths:
       operationId: user_listings_adoptions_add_create
       description: ''
       parameters:
+      - name: photos
+        in: formData
+        description: Up to 5 images ↔ use the **photos** key multiple times (`photos=dog.jpg&photos=dog2.jpg`).
+        required: false
+        type: file
+        collectionFormat: multi
+      - name: main_photo_index
+        in: formData
+        description: 0‑based index inside *photos* that becomes **is_main = true**
+          (defaults to 0).
+        required: false
+        type: integer
       - name: name
         in: formData
+        description: Pet name
         required: false
         type: string
-        maxLength: 100
-        x-nullable: true
       - name: type
         in: formData
+        description: Animal type
         required: true
         type: string
         enum:
@@ -321,55 +333,52 @@ paths:
         - other
       - name: breed
         in: formData
+        description: Breed
         required: false
         type: string
-        maxLength: 100
-        x-nullable: true
       - name: birth_date
         in: formData
+        description: YYYY‑MM‑DD
         required: false
         type: string
         format: date
-        x-nullable: true
       - name: weight
         in: formData
+        description: Weight in kg
         required: false
         type: number
-        x-nullable: true
+        format: float
       - name: gender
         in: formData
+        description: Gender
         required: false
         type: string
         enum:
         - male
         - female
-        x-nullable: true
-      - name: photo
-        in: formData
-        description: Photo of the pet
-        type: file
       - name: description
         in: formData
+        description: Free‑text description
         required: false
         type: string
-        x-nullable: true
       - name: is_vaccinated
         in: formData
+        description: Vaccination flag
         required: false
         type: boolean
         default: false
       responses:
         '201':
-          description: Listing created successfully
+          description: Listing created
           schema:
             type: object
             properties:
               id:
                 type: integer
         '400':
-          description: Invalid input
+          description: Bad Request
         '500':
-          description: Internal server error
+          description: Internal Server Error
       consumes:
       - multipart/form-data
       tags:
@@ -600,14 +609,26 @@ paths:
       operationId: user_listings_lost_add_create
       description: ''
       parameters:
+      - name: photos
+        in: formData
+        description: Up to 5 images ↔ use the **photos** key multiple times (`photos=dog.jpg&photos=dog2.jpg`).
+        required: false
+        type: file
+        collectionFormat: multi
+      - name: main_photo_index
+        in: formData
+        description: 0‑based index inside *photos* that becomes **is_main = true**
+          (defaults to 0).
+        required: false
+        type: integer
       - name: name
         in: formData
+        description: Pet name
         required: false
         type: string
-        maxLength: 100
-        x-nullable: true
       - name: type
         in: formData
+        description: Animal type
         required: true
         type: string
         enum:
@@ -621,71 +642,70 @@ paths:
         - other
       - name: breed
         in: formData
+        description: Breed
         required: false
         type: string
-        maxLength: 100
-        x-nullable: true
       - name: birth_date
         in: formData
+        description: YYYY‑MM‑DD
         required: false
         type: string
         format: date
-        x-nullable: true
       - name: weight
         in: formData
+        description: Weight in kg
         required: false
         type: number
-        x-nullable: true
+        format: float
       - name: gender
         in: formData
+        description: Gender
         required: false
         type: string
         enum:
         - male
         - female
-        x-nullable: true
-      - name: photo
-        in: formData
-        required: false
-        type: file
       - name: description
         in: formData
+        description: Free‑text description
         required: false
         type: string
-        x-nullable: true
       - name: is_vaccinated
         in: formData
+        description: Vaccination flag
         required: false
         type: boolean
         default: false
       - name: last_seen_location_longitude
         in: formData
+        description: Longitude (DDD.DDDDDD)
         required: false
-        type: string
-        format: decimal
+        type: number
+        format: float
       - name: last_seen_location_latitude
         in: formData
+        description: Latitude (DD.DDDDDD)
         required: false
-        type: string
-        format: decimal
+        type: number
+        format: float
       - name: last_seen_date
         in: formData
+        description: Date the pet was last seen (YYYY‑MM‑DD)
         required: false
         type: string
         format: date
-        x-nullable: true
       responses:
         '201':
-          description: Listing created successfully
+          description: Listing created
           schema:
             type: object
             properties:
               id:
                 type: integer
         '400':
-          description: Invalid input
+          description: Bad Request
         '500':
-          description: Internal server error
+          description: Internal Server Error
       consumes:
       - multipart/form-data
       tags:
@@ -954,6 +974,16 @@ definitions:
         title: Main photo url
         type: string
         readOnly: true
+  ListingPhoto:
+    type: object
+    properties:
+      url:
+        title: Url
+        type: string
+        readOnly: true
+      is_main:
+        title: Is main
+        type: boolean
   GetAdoptionListingDetails:
     required:
     - type
@@ -1042,9 +1072,13 @@ definitions:
             title: Website
             type: string
             format: uri
-      is_bookmarked:
         title: Is bookmarked
         type: boolean
+        readOnly: true
+      photos:
+        type: array
+        items:
+          $ref: '#/definitions/ListingPhoto'
         readOnly: true
   LostListing:
     required:
@@ -1153,6 +1187,11 @@ definitions:
         type: string
         format: date
         x-nullable: true
+      photos:
+        type: array
+        items:
+          $ref: '#/definitions/ListingPhoto'
+        readOnly: true
       gender:
         title: Gender
         type: string
@@ -1167,6 +1206,11 @@ definitions:
         x-nullable: true
       last_seen_location_longitude:
         title: Last seen location longitude
+        type: string
+        format: decimal
+        x-nullable: true
+      last_seen_location_latitude:
+        title: Last seen location latitude
         type: string
         format: decimal
         x-nullable: true

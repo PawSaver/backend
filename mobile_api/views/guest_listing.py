@@ -173,7 +173,11 @@ class GetAdoptionListingDetailsView(generics.RetrieveAPIView):
     # authentication_classes=[]
 
     def get_queryset(self):
-        return Listing.objects.filter(listing_type=Listing.ADOPTION)
+        return (
+            Listing.objects
+                   .filter(listing_type=Listing.ADOPTION)
+                   .prefetch_related("photos")
+        )
 
     @swagger_auto_schema(
         security=[{'Bearer': []}]
@@ -195,7 +199,11 @@ class GetLostListingDetailsView(generics.RetrieveAPIView):
     authentication_classes=[]
 
     def get_queryset(self):
-        return Listing.objects.filter(listing_type=Listing.LOST)
+        return (
+                Listing.objects
+                    .filter(listing_type=Listing.LOST)
+                    .prefetch_related("photos")
+            )
 
     @swagger_auto_schema(
         security=[{'Bearer': []}]

@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from pet_welfare.models import Listing, ListingBookmark
+from pet_welfare.models import Listing, ListingBookmark, ListingPhoto
 from mobile_api.utils import calculate_distance
 
 class ListingFilterSerializer(serializers.Serializer):
@@ -73,17 +73,31 @@ class ContactInfoSerializer(serializers.Serializer):
         
         return result
 
+class ListingPhotoSerializer(serializers.ModelSerializer):
+    url = serializers.SerializerMethodField()
+
+    class Meta:
+        model  = ListingPhoto
+        fields = ("url", "is_main")
+
+    def get_url(self, obj):
+        request = self.context.get("request")
+        if obj.image and hasattr(obj.image, "url"):
+            return request.build_absolute_uri(obj.image.url) if request else obj.image.url
+        return None
+
 class GetAdoptionListingDetailsSerializer(serializers.ModelSerializer):
     age = serializers.SerializerMethodField()
     main_photo_url = serializers.SerializerMethodField()
     contact_info = serializers.SerializerMethodField()
     is_bookmarked = serializers.SerializerMethodField()
+    photos = ListingPhotoSerializer(many=True, read_only=True)
     
     class Meta:
         model = Listing
         fields = [
             'id', 'name', 'age', 'type', 'breed', 'description', 'main_photo_url', 'is_vaccinated',
-            'gender', 'weight', 'listing_date', 'contact_info', 'is_bookmarked'
+            'gender', 'weight', 'listing_date', 'contact_info', 'is_bookmarked', 'photos'
         ]
 
     def get_age(self, obj):
@@ -107,11 +121,12 @@ class GetLostListingDetailsSerializer(serializers.ModelSerializer):
     distance_in_km = serializers.SerializerMethodField()
     main_photo_url = serializers.SerializerMethodField()
     contact_info = serializers.SerializerMethodField()
+    photos = ListingPhotoSerializer(many=True, read_only=True)
 
     class Meta:
         model = Listing
         fields = [
-            'id', 'name', 'age', 'type', 'breed', 'description', 'distance_in_km', 'is_vaccinated', 'main_photo_url', 'last_seen_date',
+            'id', 'name', 'age', 'type', 'breed', 'description', 'distance_in_km', 'is_vaccinated', 'main_photo_url', 'last_seen_date', 'photos',
             'gender', 'weight', 'last_seen_location_longitude', 'last_seen_location_latitude', 'last_seen_date', 'listing_date', 'contact_info'
         ]
 

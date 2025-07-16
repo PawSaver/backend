@@ -1,6 +1,8 @@
 from typing import Optional
 from drf_yasg import openapi
-from drf_yasg.utils import swagger_auto_schema
+from django.utils.decorators import method_decorator
+from drf_yasg.utils import swagger_auto_schema, no_body
+from django.db import transaction
 from rest_framework import generics, status
 from rest_framework.views import APIView
 from rest_framework.exceptions import ValidationError
@@ -8,174 +10,113 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from pet_welfare.models import Listing, Profile, ListingPhoto
 from mobile_api.utils import construct_response, construct_error, handle_validation_error, process_uploaded_image
+from mobile_api.utils.swagger_definitions import COMMON_PARAMETERS, LOST_ONLY_PARAMETERS, CREATED_RESPONSE
 from mobile_api.serializers import (AddAdoptionListingSerializer, AddLostListingSerializer, ListingListSerializer)
 from mobile_api.messages import (UNKNOWN_ERROR, SHELTER_NOT_FOUND, LISTING_CREATED_SUCCESS, PROFILE_NOT_FOUND,
                                  LISTING_NOT_FOUND, UNAUTHORIZED_LISTING_DELETE, LISTING_DELETED_SUCCESS)
 
-class AddAdoptionListingView(generics.CreateAPIView):
+class CreateListingMixin:
+    serializer_class = None
+    listing_type = None
+
     permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser]
+
+    @transaction.atomic
+    def _create_listing(self, request, data):
+        profile = request.user.profile
+        listing = Listing.objects.create(
+            name=data.get("name"),
+            type=data["type"],
+            breed=data.get("breed"),
+            birth_date=data.get("birth_date"),
+            weight=data.get("weight"),
+            gender=data.get("gender"),
+            description=data.get("description"),
+            listing_type=self.listing_type,
+            status=Listing.PENDING,
+            user=request.user,
+        )
+
+        if profile.is_shelter():
+            shelter = profile.shelter_profile
+            if not shelter:
+                raise ValidationError({"detail": SHELTER_NOT_FOUND})
+            listing.shelter = shelter
+            listing.save(update_fields=["shelter"])
+
+        return listing
+
+    def _save_photos(self, listing, files):
+        for i, raw_file in enumerate(files):
+            adjusted = process_uploaded_image(
+                instance=listing,
+                image_field_name="tmp",
+                image=raw_file,
+                prefix="listing",
+            )
+            ListingPhoto.objects.create(
+                listing=listing,
+                image=adjusted,
+                is_main=(i == 0),
+            )
+            
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        serializer = self.serializer_class(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated = serializer.validated_data
+
+        listing = self._create_listing(request, validated)
+
+        files = request.FILES.getlist("photos")
+        main_idx = int(validated.get("main_photo_index", 0 or 0))
+        for idx, raw_file in enumerate(files):
+            processed = process_uploaded_image(
+                instance=listing,
+                image_field_name="tmp",
+                image=raw_file,
+                prefix="listing",
+            )
+            ListingPhoto.objects.create(
+                listing=listing,
+                image=processed,
+                is_main=(idx == main_idx),
+            )
+
+        return construct_response(
+            message=LISTING_CREATED_SUCCESS,
+            data={"id": listing.id},
+            status=status.HTTP_201_CREATED,
+        )
+        
+@method_decorator(
+    name="post",
+    decorator=swagger_auto_schema(
+        # auto_schema=None,
+        request_body=no_body,
+        consumes=["multipart/form-data"],
+        manual_parameters=COMMON_PARAMETERS,
+        responses={201: CREATED_RESPONSE, 400: "Bad Request", 500: "Internal Server Error"},
+    ),
+)
+class AddAdoptionListingView(CreateListingMixin, generics.CreateAPIView):
     serializer_class = AddAdoptionListingSerializer
-    parser_classes = [MultiPartParser]
-    
-    @swagger_auto_schema(
-        request_body=AddAdoptionListingSerializer,
-        responses={
-            201: openapi.Response(
-                description="Listing created successfully",
-                schema=openapi.Schema(
-                    type=openapi.TYPE_OBJECT,
-                    properties={
-                        'id': openapi.Schema(type=openapi.TYPE_INTEGER)
-                    }
-                )
-            ),
-            400: openapi.Response(description="Invalid input"),
-            500: openapi.Response(description="Internal server error")
-        },
-        manual_parameters=[
-            openapi.Parameter(
-                'photo', 
-                openapi.IN_FORM, 
-                description="Photo of the pet", 
-                type=openapi.TYPE_FILE
-            )
-        ]
-    )
-    def post(self, request, *args, **kwargs):
-        try:
-            serializer = self.serializer_class(data=request.data)
-            serializer.is_valid(raise_exception=True)
-            data = serializer.validated_data
-            profile: Optional[Profile] = request.user.profile
+    listing_type = Listing.ADOPTION
 
-            listing = Listing.objects.create(
-                name=data.get('name'),
-                type=data['type'],
-                breed=data.get('breed'),
-                birth_date=data.get('birth_date'),
-                weight=data.get('weight'),
-                gender=data.get('gender'),
-                description=data.get('description'),
-                listing_type=Listing.ADOPTION,
-                status=Listing.PENDING,
-                user=request.user,
-                shelter=None,
-            )
-            
-            if profile.is_shelter():
-                shelter = profile.shelter_profile
-                if not shelter:
-                    return construct_error(message=SHELTER_NOT_FOUND, status=status.HTTP_400_BAD_REQUEST)
-                listing.shelter = shelter
-
-            listing.save()
-            
-            photo_file = request.FILES.get('photo')
-            if photo_file:
-                adjusted_image = process_uploaded_image(
-                    instance=listing,
-                    image_field_name="photo",
-                    image=photo_file,
-                    prefix="listing"
-                )
-                ListingPhoto.objects.create(
-                    listing=listing,
-                    image=adjusted_image,
-                    is_main=True
-                )
-                
-            return construct_response(
-                message=LISTING_CREATED_SUCCESS,
-                data={'id': listing.id},
-                status=status.HTTP_201_CREATED
-            )
-        except Profile.DoesNotExist:
-            return construct_error(message=PROFILE_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
-        except ValidationError as e:
-            return handle_validation_error(e)
-        except Exception as e:
-            print(e)
-            return construct_error(message=UNKNOWN_ERROR, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-class AddLostListingView(generics.CreateAPIView):
-    permission_classes = [IsAuthenticated]
+@method_decorator(
+    name="post",
+    decorator=swagger_auto_schema(
+        # auto_schema=None,
+        request_body=no_body,
+        consumes=["multipart/form-data"],
+        manual_parameters=COMMON_PARAMETERS + LOST_ONLY_PARAMETERS,
+        responses={201: CREATED_RESPONSE, 400: "Bad Request", 500: "Internal Server Error"},
+    ),
+)
+class AddLostListingView(CreateListingMixin, generics.CreateAPIView):
     serializer_class = AddLostListingSerializer
-    parser_classes = [MultiPartParser]
-    
-    @swagger_auto_schema(
-        request_body=AddLostListingSerializer,
-        responses={
-            201: openapi.Response(
-                description="Listing created successfully",
-                schema=openapi.Schema(
-                    type=openapi.TYPE_OBJECT,
-                    properties={
-                        'id': openapi.Schema(type=openapi.TYPE_INTEGER)
-                    }
-                )
-            ),
-            400: openapi.Response(description="Invalid input"),
-            500: openapi.Response(description="Internal server error")
-        }
-    )
-    def post(self, request, *args, **kwargs):
-        try:
-            serializer = self.serializer_class(data=request.data)
-            serializer.is_valid(raise_exception=True)
-            data = serializer.validated_data
-            profile: Optional[Profile] = request.user.profile
-
-            listing = Listing.objects.create(
-                name=data.get('name'),
-                type=data['type'],
-                breed=data.get('breed'),
-                birth_date=data.get('birth_date'),
-                weight=data.get('weight'),
-                gender=data.get('gender'),
-                description=data.get('description'),
-                listing_type=Listing.LOST,
-                status=Listing.PENDING,
-                last_seen_location_longitude=data.get('last_seen_location_longitude'),
-                last_seen_location_latitude=data.get('last_seen_location_latitude'),
-                last_seen_date=data.get('last_seen_date'),
-                user=request.user,
-                shelter=None,
-            )
-            
-            if profile.is_shelter():
-                shelter = profile.shelter_profile
-                if not shelter:
-                    return construct_error(message=SHELTER_NOT_FOUND, status=status.HTTP_400_BAD_REQUEST)
-                listing.shelter = shelter
-
-            listing.save()
-            
-            photo_file = request.FILES.get('photo')
-            if photo_file:
-                adjusted_image = process_uploaded_image(
-                    instance=listing,
-                    image_field_name="photo",
-                    image=photo_file,
-                    prefix="listing"
-                )
-                ListingPhoto.objects.create(
-                    listing=listing,
-                    image=adjusted_image,
-                    is_main=True
-                )
-                
-            return construct_response(
-                message=LISTING_CREATED_SUCCESS,
-                data={'id': listing.id},
-                status=status.HTTP_201_CREATED
-            )
-        except Profile.DoesNotExist:
-            return construct_error(message=PROFILE_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
-        except ValidationError as e:
-            return handle_validation_error(e)
-        except Exception as e:
-            print(e)
-            return construct_error(message=UNKNOWN_ERROR, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    listing_type = Listing.LOST
         
 class GetMyAdoptionListingsView(generics.ListAPIView):
     permission_classes = [IsAuthenticated,]
@@ -236,7 +177,7 @@ class DeleteListingView(APIView):
 
     def delete(self, request, id):
         try:
-            listing = Listing.objects.filter(id=id, listing_type=Listing.ADOPTION).first()
+            listing = Listing.objects.get(id=id) # .first() , listing_type=Listing.ADOPTION
             if not listing:
                 return construct_error(message=LISTING_NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
             if listing.user != request.user:
